@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ResQFlow – Emergency Response & Resource Allocation Command Center</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body class="dark-theme">
+  <!-- Login Overlay -->
+  <div id="loginModal" class="login-overlay">
+    <div class="login-card">
+      <div class="brand-badge">RESQFLOW // COMMAND OPS</div>
+      <h1>Emergency Command Portal</h1>
+      <p class="muted">Select your access role to enter the system. (MongoDB user auth hook ready)</p>
+
+      <div class="role-selector">
+        <button type="button" class="role-btn active" data-role="admin" id="selectAdminRole">
+          <strong>Admin / Dispatcher</strong>
+          <span>Full control, allocate & resolve</span>
+        </button>
+        <button type="button" class="role-btn" data-role="user" id="selectUserRole">
+          <strong>User / Reporter</strong>
+          <span>Report incident & track status</span>
+        </button>
+      </div>
+
+      <form id="loginForm" class="stack-form">
+        <label for="loginUsername">Username / Email</label>
+        <input type="text" id="loginUsername" value="admin@resqflow.local" required />
+
+        <label for="loginPassword">Access Key / Password</label>
+        <input type="password" id="loginPassword" value="resqflow123" required />
+
+        <button type="submit" class="btn btn-primary full-width">Sign In to Command Center</button>
+      </form>
+      <div id="loginMsg" class="feedback-msg"></div>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-dot"></div>
+        <div>
+          <div class="logo-title">ResQFlow</div>
+          <div class="logo-sub">Adaptive Response Grid</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-section="dashboard">Dashboard</button>
+        <button class="nav-item" data-section="incidents">Emergency Management</button>
+        <button class="nav-item" data-section="mapView">Live Emergency Map</button>
+        <button class="nav-item" data-section="resources">Resource Management</button>
+        <button class="nav-item" data-section="hospitals">Hospital Network</button>
+        <button class="nav-item" data-section="alerts">Alerts & Notifications</button>
+        <button class="nav-item" data-section="reports">Reports & CSV</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <span id="activeRoleBadge" class="role-pill admin-pill">ADMIN</span>
+          <strong id="activeUserName">Dispatcher</strong>
+        </div>
+        <div class="api-status-row">
+          <span id="backendDot" class="status-dot warn"></span>
+          <span id="backendStatusText">Checking C++ API...</span>
+        </div>
+        <button id="switchRoleBtn" class="btn btn-ghost full-width">Switch Role / Logout</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h2 id="pageTitle">Command Center Overview</h2>
+          <p id="pageSubtitle" class="muted">Real-time situational awareness & C++ resource allocation</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="refreshBtn" class="btn btn-secondary">Sync Data</button>
+          <button id="quickEmergencyBtn" class="btn btn-danger">+ Report Emergency</button>
+        </div>
+      </header>
+
+      <div id="toastBanner" class="toast hidden"></div>
+
+      <!-- 1. DASHBOARD -->
+      <section id="section-dashboard" class="view-section active">
+        <div class="kpi-grid">
+          <div class="kpi-card"><span>Total Incidents</span><strong id="kpiTotal">0</strong></div>
+          <div class="kpi-card danger-border"><span>Active Emergencies</span><strong id="kpiActive">0</strong></div>
+          <div class="kpi-card success-border"><span>Available Ambulances</span><strong id="kpiAmbulances">0</strong></div>
+          <div class="kpi-card info-border"><span>Available Rescue Teams</span><strong id="kpiRescue">0</strong></div>
+          <div class="kpi-card"><span>Available Hospital Beds</span><strong id="kpiBeds">0</strong></div>
+          <div class="kpi-card warn-border"><span>Deployed Resources</span><strong id="kpiDeployed">0</strong></div>
+          <div class="kpi-card danger-border"><span>Critical Alerts</span><strong id="kpiCritical">0</strong></div>
+          <div class="kpi-card success-border"><span>Avg Response (Est.)</span><strong id="kpiResponse">6.4m</strong></div>
+        </div>
+
+        <div class="panel allocation-box">
+          <div class="panel-header">
+            <h3>Latest C++ Smart Allocation Decision</h3>
+            <span class="badge-cyan">Allocator Engine</span>
+          </div>
+          <p id="latestAllocationText" class="allocation-text">
+            No new allocation triggered yet. Register an emergency to see distance, severity & suitability scoring.
+          </p>
+        </div>
+
+        <div class="charts-grid">
+          <div class="panel"><h3>Emergency Types</h3><canvas id="typeChart"></canvas></div>
+          <div class="panel"><h3>Incident Status & Severity</h3><canvas id="trendChart"></canvas></div>
+          <div class="panel"><h3>Resource Utilization</h3><canvas id="resourceChart"></canvas></div>
+          <div class="panel"><h3>Response Time by Zone</h3><canvas id="responseChart"></canvas></div>
+        </div>
+      </section>
+
+      <!-- 2. EMERGENCY MANAGEMENT -->
+      <section id="section-incidents" class="view-section">
+        <div class="two-col">
+          <div class="panel">
+            <h3>Register New Emergency</h3>
+            <form id="emergencyForm" class="stack-form">
+              <label for="emType">Emergency Category</label>
+              <select id="emType" required>
+                <option value="Medical Emergency">Medical Emergency</option>
+                <option value="Road Accident">Road Accident</option>
+                <option value="Fire">Fire</option>
+                <option value="Flood">Flood</option>
+                <option value="Earthquake">Earthquake</option>
+                <option value="Building Collapse">Building Collapse</option>
+                <option value="Other Disasters">Other Disasters</option>
+              </select>
+
+              <label for="emSeverity">Severity Level</label>
+              <select id="emSeverity" required>
+                <option value="Low">Low</option>
+                <option value="Medium">Medium</option>
+                <option value="High" selected>High</option>
+                <option value="Critical">Critical</option>
+              </select>
+
+              <label for="emLocation">Location (Demo Zone)</label>
+              <input type="text" id="emLocation" placeholder="e.g., Vashi Sector 17, Navi Mumbai" required />
+
+              <div class="row-2">
+                <div>
+                  <label for="emLat">Latitude</label>
+                  <input type="number" step="0.0001" id="emLat" value="19.0771" required />
+                </div>
+                <div>
+                  <label for="emLng">Longitude</label>
+                  <input type="number" step="0.0001" id="emLng" value="72.9986" required />
+                </div>
+              </div>
+
+              <label for="emDesc">Description</label>
+              <textarea id="emDesc" rows="3" placeholder="Describe situation, casualties, or hazards..." required></textarea>
+
+              <button type="submit" class="btn btn-danger full-width">Dispatch & Auto-Allocate</button>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Incident Log & History</h3>
+              <div class="filter-bar">
+                <input type="text" id="incidentSearch" placeholder="Search ID / location..." />
+                <select id="severityFilter">
+                  <option value="ALL">All Severities</option>
+                  <option value="Critical">Critical</option>
+                  <option value="High">High</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Low">Low</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Type</th>
+                    <th>Severity</th>
+                    <th>Location</th>
+                    <th>Assigned</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="incidentsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. LIVE MAP -->
+      <section id="section-mapView" class="view-section">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Live Emergency & Resource Map (Simulated Demo Coordinates)</h3>
+            <span class="badge-warn">Simulated Demo Data</span>
+          </div>
+          <div id="liveMap" class="map-box"></div>
+        </div>
+      </section>
+
+      <!-- 4. RESOURCES -->
+      <section id="section-resources" class="view-section">
+        <div class="two-col">
+          <div class="panel admin-only-box">
+            <h3>Add Response Resource</h3>
+            <form id="resourceForm" class="stack-form">
+              <label for="resId">Resource ID</label>
+              <input type="text" id="resId" placeholder="AMB-09" required />
+
+              <label for="resName">Unit Name</label>
+              <input type="text" id="resName" placeholder="Rapid ALS Unit #9" required />
+
+              <label for="resCategory">Category</label>
+              <select id="resCategory">
+                <option value="Ambulance">Ambulance</option>
+                <option value="RescueTeam">RescueTeam</option>
+                <option value="FireTruck">FireTruck</option>
+              </select>
+
+              <div class="row-2">
+                <div>
+                  <label for="resLat">Lat</label>
+                  <input type="number" step="0.0001" id="resLat" value="19.0330" required />
+                </div>
+                <div>
+                  <label for="resLng">Lng</label>
+                  <input type="number" step="0.0001" id="resLng" value="73.0297" required />
+                </div>
+              </div>
+
+              <button type="submit" class="btn btn-primary full-width">Add Resource</button>
+            </form>
+          </div>
+
+          <div class="panel">
+            <h3>Response Units & Equipment</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Incident</th>
+                    <th>Missions</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="resourcesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. HOSPITALS -->
+      <section id="section-hospitals" class="view-section">
+        <div class="panel">
+          <h3>Connected Hospitals & Bed Capacity</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Hospital Name</th>
+                  <th>Zone</th>
+                  <th>General Beds</th>
+                  <th>ICU Beds</th>
+                  <th>Facilities</th>
+                  <th>Contact</th>
+                </tr>
+              </thead>
+              <tbody id="hospitalsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. ALERTS -->
+      <section id="section-alerts" class="view-section">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Real-Time Alert Center</h3>
+            <button id="clearAlertsBtn" class="btn btn-ghost">Clear Alerts</button>
+          </div>
+          <ul id="alertsList" class="alerts-list"></ul>
+        </div>
+      </section>
+
+      <!-- 7. REPORTS -->
+      <section id="section-reports" class="view-section">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Operational Summary & CSV Export</h3>
+            <button id="downloadCsvBtn" class="btn btn-primary">Download CSV Report</button>
+          </div>
+          <div id="reportSummaryGrid" class="kpi-grid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
